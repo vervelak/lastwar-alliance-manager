@@ -9691,24 +9691,53 @@ func isVSUILabel(text string) bool {
 	return false
 }
 
+// dayTab is one Mon-Sat tab of the daily training schedule, together with the
+// light pixels sampled from it by detectDayByColor.
+type dayTab struct {
+	name  string // day name returned to callers, e.g. "monday"
+	short string // label used in log lines, e.g. "Mon"
+	light int    // number of light pixels found in the tab region
+}
+
+// dayTabs is the Mon-Sat row in the order it appears on screen, left to right.
+func dayTabs() []dayTab {
+	return []dayTab{
+		{name: "monday", short: "Mon"},
+		{name: "tuesday", short: "Tue"},
+		{name: "wednesday", short: "Wed"},
+		{name: "thursday", short: "Thu"},
+		{name: "friday", short: "Fri"},
+		{name: "saturday", short: "Sat"},
+	}
+}
+
+// dayLightLog renders the per-tab light counts for logging, e.g. "Mon=0, Tue=512".
+func dayLightLog(tabs []dayTab) string {
+	parts := make([]string, len(tabs))
+	for i, tab := range tabs {
+		parts[i] = fmt.Sprintf("%s=%d", tab.short, tab.light)
+	}
+	return strings.Join(parts, ", ")
+}
+
 // Detect selected day tab by color (white/light background indicates selected tab)
 func detectDayByColor(img image.Image) string {
 	bounds := img.Bounds()
 	width := bounds.Dx()
 
 	// Days are arranged horizontally: Mon, Tues, Wed, Thur, Fri, Sat
-	days := []string{"monday", "tuesday", "wednesday", "thursday", "friday", "saturday"}
-	tabWidth := width / 6 // Each tab takes ~1/6 of the width
+	tabs := dayTabs()
+	tabWidth := width / len(tabs) // Each tab takes ~1/6 of the width
 
 	// Count white/light pixels in each tab region
 	// Selected tab has white background, unselected tabs are gray
-	lightCounts := make([]int, 6)
+	lastIdx := len(tabs) - 1
 
-	for dayIdx := 0; dayIdx < 6; dayIdx++ {
+	for dayIdx := range tabs {
 		// Define the region for this day tab
 		startX := dayIdx * tabWidth
 		endX := startX + tabWidth
-		if dayIdx == 5 {
+		if dayIdx == lastIdx {
 			endX = width // Last tab goes to the end
 		}
 
@@ -9743,32 +9772,30 @@ func detectDayByColor(img image.Image) string {
 				}
 			}
 		}
-		lightCounts[dayIdx] = lightCount
+		tabs[dayIdx].light = lightCount
 	}
 
 	// Find the day with the most light pixels.
 	// The selected tab should have significantly more white pixels than any unselected tab.
 	maxLight := 0
-	selectedDay := -1
-	for i, count := range lightCounts {
-		if count > maxLight {
-			maxLight = count
-			selectedDay = i
+	selectedDay := ""
+	for _, tab := range tabs {
+		if tab.light > maxLight {
+			maxLight = tab.light
+			selectedDay = tab.name
 		}
 	}
 
 	// Require a minimum threshold to avoid false positives
 	minThreshold := 50 // At least 50 bright pixels in the selected tab region
-	if selectedDay >= 0 && maxLight > minThreshold {
-		log.Printf("Day detected by color: %s (light pixel count: %d)", days[selectedDay], maxLight)
-		log.Printf("Color counts per day: Mon=%d, Tue=%d, Wed=%d, Thu=%d, Fri=%d, Sat=%d",
-			lightCounts[0], lightCounts[1], lightCounts[2], lightCounts[3], lightCounts[4], lightCounts[5])
-		return days[selectedDay]
+	if selectedDay != "" && maxLight > minThreshold {
+		log.Printf("Day detected by color: %s (light pixel count: %d)", selectedDay, maxLight)
+		log.Printf("Color counts per day: %s", dayLightLog(tabs))
+		return selectedDay
 	}
 
 	log.Printf("Color detection failed: max light count %d below threshold %d", maxLight, minThreshold)
-	log.Printf("Color counts per day: Mon=%d, Tue=%d, Wed=%d, Thu=%d, Fri=%d, Sat=%d",
-		lightCounts[0], lightCounts[1], lightCounts[2], lightCounts[3], lightCounts[4], lightCounts[5])
+	log.Printf("Color counts per day: %s", dayLightLog(tabs))
 	return ""
 }
 

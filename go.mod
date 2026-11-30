@@ -1,6 +1,6 @@
 module lastwar-alliance
 
-go 1.26.9
+go 1.26.11
 
 require (
 	github.com/gorilla/mux v1.8.1

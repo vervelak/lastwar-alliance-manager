@@ -1,6 +1,8 @@
 package main
 
 import (
+	"image"
+	"image/color"
 	"testing"
 )
 
@@ -307,5 +309,64 @@ func TestMergeVSRecordsByName_AddsNew(t *testing.T) {
 	}
 	if result[1].Confidence != "review" {
 		t.Errorf("supplemental confidence = %q, want review", result[1].Confidence)
+	}
+}
+
+// dayTabStrip builds a fake Mon-Sat day-tab row: the tab at index lit is
+// painted white (as the selected tab is), the others medium gray.
+func dayTabStrip(width, height, lit int) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	white := color.RGBA{R: 255, G: 255, B: 255, A: 255}
+	gray := color.RGBA{R: 150, G: 150, B: 150, A: 255}
+	for x := 0; x < width; x++ {
+		c := gray
+		if x/tabWidthOf(width) == lit {
+			c = white
+		}
+		for y := 0; y < height; y++ {
+			img.Set(x, y, c)
+		}
+	}
+	return img
+}
+
+// tabWidthOf mirrors the sampling width used by detectDayByColor.
+func tabWidthOf(width int) int {
+	return width / len(dayTabs())
+}
+
+func TestDetectDayByColor(t *testing.T) {
+	tests := []struct {
+		name   string
+		width  int
+		height int
+		lit    int
+		want   string
+	}{
+		{"left tab selected", 600, 120, 0, "monday"},
+		{"middle tab selected", 600, 120, 2, "wednesday"},
+		{"right tab selected", 600, 120, 5, "saturday"},
+		{"no tab lit", 600, 120, -1, ""},
+		// Only a handful of bright pixels: below the false-positive threshold.
+		{"below threshold", 60, 6, 3, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			img := dayTabStrip(tt.width, tt.height, tt.lit)
+			if got := detectDayByColor(img); got != tt.want {
+				t.Errorf("detectDayByColor() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDayLightLog(t *testing.T) {
+	tabs := dayTabs()
+	for i := range tabs {
+		tabs[i].light = i
+	}
+	want := "Mon=0, Tue=1, Wed=2, Thu=3, Fri=4, Sat=5"
+	if got := dayLightLog(tabs); got != want {
+		t.Errorf("dayLightLog() = %q, want %q", got, want)
 	}
 }
