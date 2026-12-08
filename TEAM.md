@@ -1,5 +1,7 @@
 # TEAM.md: brief for the agent team
 
+A web app for running an alliance in the game Last War: Survival: members and ranks, train schedules, awards, rankings, recommendations, conduct reports, recruitment, and importing screenshots by OCR. It is a Go backend (gorilla/mux, SQLite, tesseract OCR) with a plain HTML, CSS and JavaScript frontend.
+
 This is the one-page brief for the agents that work on this repo. The owner approves it by merging it. Once merged it is protected: agents never edit it.
 
 ## What this repo is
