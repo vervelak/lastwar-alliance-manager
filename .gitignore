@@ -69,3 +69,6 @@ ocr_test/
 *.gif
 *.webp
 lastwar-app
+
+# Claude Code local settings (per machine)
+.claude/settings.local.json
