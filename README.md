@@ -75,7 +75,7 @@ The easiest way to run the application — no Go, GCC, or Tesseract installation
 - **Docker** or **Podman** (with Compose support)
 
 ### Building from Source
-- **Go 1.23 or higher** — https://golang.org/dl/
+- **Go 1.26.12 or higher** — https://golang.org/dl/
 - **GCC + G++** (for CGO/Tesseract):
   - Windows: MinGW-w64 or TDM-GCC
   - Linux: `sudo apt-get install build-essential`
@@ -338,7 +338,7 @@ LastWar/
 
 ## Technologies Used
 
-- **Backend**: Go 1.23, Gorilla Mux, Gorilla Sessions
+- **Backend**: Go 1.26.12, Gorilla Mux, Gorilla Sessions
 - **Database**: SQLite (modernc.org/sqlite — pure Go, no CGO needed for DB)
 - **OCR**: Tesseract via gosseract (CGO — requires GCC/G++ and Tesseract at build time)
 - **Frontend**: Vanilla HTML / CSS / JavaScript
