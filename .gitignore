@@ -13,6 +13,10 @@ lastwar-alliance
 # Output of the go coverage tool
 *.out
 
+# Gate artifacts (go test -json, gitleaks --report-path)
+gotest.json
+gitleaks.json
+
 # Database files
 *.db
 *.db-shm
