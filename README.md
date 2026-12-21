@@ -75,7 +75,7 @@ The easiest way to run the application — no Go, GCC, or Tesseract installation
 - **Docker** or **Podman** (with Compose support)
 
 ### Building from Source
-- **Go 1.26.12 or higher** — https://golang.org/dl/
+- **Go 1.26.12 or higher** — https://golang.org/dl/ (read [Go and golangci-lint are a matched pair](#go-and-golangci-lint-are-a-matched-pair) before bumping it)
 - **GCC + G++** (for CGO/Tesseract):
   - Windows: MinGW-w64 or TDM-GCC
   - Linux: `sudo apt-get install build-essential`
@@ -86,6 +86,30 @@ The easiest way to run the application — no Go, GCC, or Tesseract installation
   - macOS: `brew install tesseract`
 
 **Note**: CGO must be enabled (`go env CGO_ENABLED` → `1`). Deploy to Linux for full OCR functionality.
+
+#### Go and golangci-lint are a matched pair
+
+`go.mod` pins `go 1.26.12`, and CI lints with **golangci-lint v2.13.2**
+(`.github/workflows/ci.yml`). Those two versions are tied together: golangci-lint
+v2.13.2 **cannot read the export data that Go 1.27 and newer write**. Raising the `go`
+directive to 1.27+ does not fail with a version error — the lint job dies on
+package/type errors that give no hint about the cause. gosec hits the same wall (its
+pinned `golang.org/x/tools` cannot decode the new format either). This is why the
+directive was reverted from 1.27.x to the 1.26 line back in October 2026.
+
+So the Go version cannot be bumped on its own: `go.mod` and the linter version in
+`.github/workflows/ci.yml` move together, and the workflow file is owner-only. The
+1.26 line already carries the standard-library security fixes that motivated the
+bump, so raising the directive only pays off once the linters read Go 1.27 export
+data.
+
+`GOTOOLCHAIN` matters here: the `go` directive is only a minimum, so a local Go 1.27
+toolchain is used as-is and produces the export data the linter cannot read. To
+reproduce CI locally, pin the toolchain:
+
+```bash
+GOTOOLCHAIN=go1.26.12 golangci-lint run ./...
+```
 
 ### Production (Debian/Ubuntu Server)
 See [DEPLOYMENT.md](DEPLOYMENT.md) for the comprehensive production guide covering:
