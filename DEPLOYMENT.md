@@ -161,9 +161,9 @@ Caddy automatically handles Let's Encrypt certificates with zero configuration.
 ### 1. Install Go on Debian
 
 ```bash
-# Install Go 1.23 or higher
-wget https://go.dev/dl/go1.23.0.linux-amd64.tar.gz
-sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go1.23.0.linux-amd64.tar.gz
+# Install Go 1.26.12 or higher
+wget https://go.dev/dl/go1.26.12.linux-amd64.tar.gz
+sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go1.26.12.linux-amd64.tar.gz
 echo 'export PATH=$PATH:/usr/local/go/bin' >> ~/.bashrc
 source ~/.bashrc
 go version
