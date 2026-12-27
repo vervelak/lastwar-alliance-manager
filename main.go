@@ -2000,7 +2000,7 @@ Ask in alliance chat for the train to be assigned. Thanks for keeping the train 
 		{"vip_donation_threshold", "40000", "vip_donation_threshold"},
 	} {
 		var exists bool
-		err = db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('settings') WHERE name='` + col.name + `'`).Scan(&exists)
+		err = db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('settings') WHERE name = ?`, col.name).Scan(&exists)
 		if err != nil || !exists {
 			if _, err = db.Exec(`ALTER TABLE settings ADD COLUMN ` + col.name + ` INTEGER NOT NULL DEFAULT ` + col.def); err != nil {
 				return err
@@ -17084,8 +17084,19 @@ func extractDonationsByRows(imageData []byte, imgIdx int) []DonationOCREntry {
 			png.Encode(&ptBuf, binaryThresholdFracForOCR(scaledPt, pv.fracPct))
 			// Write to a temp file so gosseract can load it via file path (avoids
 			// in-memory PNG decoding differences between leptonica and Go's image/png).
-			ptTmpPath := fmt.Sprintf("/tmp/don_pts_%d_%d.png", imgIdx, i)
-			_ = os.WriteFile(ptTmpPath, ptBuf.Bytes(), 0o600)
+			ptFile, err := os.CreateTemp("", "don_pts_*.png")
+			if err != nil {
+				continue
+			}
+			ptTmpPath := ptFile.Name()
+			_, err = ptFile.Write(ptBuf.Bytes())
+			if closeErr := ptFile.Close(); err == nil {
+				err = closeErr
+			}
+			if err != nil {
+				os.Remove(ptTmpPath)
+				continue
+			}
 			ptClient := gosseract.NewClient()
 			ptClient.SetImage(ptTmpPath)
 			// PSM must be set as a variable (not SetPageSegMode) because gosseract's
