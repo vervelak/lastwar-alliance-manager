@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.1](https://github.com/vervelak/lastwar-alliance-manager/compare/v1.1.0...v1.1.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **build:** bump Go directive to 1.26.12 for GO-2026-7052 ([28b9bf3](https://github.com/vervelak/lastwar-alliance-manager/commit/28b9bf3952c3f9f2a033fa402caf6cb67d741efd))
+* **gosec:** bind migration column name and use unique OCR temp file ([9ecbb1d](https://github.com/vervelak/lastwar-alliance-manager/commit/9ecbb1dd7965d620968d2e62baa78a104e9cce8c))
+
 ## [1.1.0](https://github.com/vervelak/lastwar-alliance-manager/compare/v1.0.2...v1.1.0) (2026-11-30)
 
 
