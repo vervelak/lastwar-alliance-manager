@@ -2458,22 +2458,24 @@ func trackLogin(userID int, username string, r *http.Request, success bool) {
 	ip := getClientIP(r)
 	userAgent := r.Header.Get("User-Agent")
 
-	var country, city, isp *string
+	// shortcut: login_sessions row is written after the response, so a crash in that window loses it, change if audit rows must never be lost
+	go func() {
+		var country, city, isp *string
 
-	// Get geolocation data (non-blocking, log errors but don't fail)
-	if geo, err := getIPGeolocation(ip); err == nil {
-		country = &geo.Country
-		city = &geo.City
-		isp = &geo.ISP
-	}
+		if geo, err := getIPGeolocation(ip); err == nil {
+			country = &geo.Country
+			city = &geo.City
+			isp = &geo.ISP
+		}
 
-	_, err := db.Exec(`INSERT INTO login_sessions (user_id, username, ip_address, user_agent, country, city, isp, success) 
+		_, err := db.Exec(`INSERT INTO login_sessions (user_id, username, ip_address, user_agent, country, city, isp, success) 
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		userID, username, ip, userAgent, country, city, isp, success)
+			userID, username, ip, userAgent, country, city, isp, success)
 
-	if err != nil {
-		log.Printf("Failed to track login: %v", err)
-	}
+		if err != nil {
+			log.Printf("Failed to track login: %v", err)
+		}
+	}()
 }
 
 // Create user for member
