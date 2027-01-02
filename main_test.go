@@ -3,7 +3,12 @@ package main
 import (
 	"image"
 	"image/color"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestParsePlayerTag_FuzzyClosingBracket(t *testing.T) {
@@ -368,5 +373,392 @@ func TestDayLightLog(t *testing.T) {
 	want := "Mon=0, Tue=1, Wed=2, Thu=3, Fri=4, Sat=5"
 	if got := dayLightLog(tabs); got != want {
 		t.Errorf("dayLightLog() = %q, want %q", got, want)
+	}
+}
+
+func TestLevenshteinDistance(t *testing.T) {
+	tests := []struct {
+		a, b string
+		want int
+	}{
+		{"", "", 0},
+		{"", "abc", 3},
+		{"abc", "", 3},
+		{"kitten", "sitting", 3},
+		{"Gargoland", "gargoland", 0},
+	}
+	for _, tt := range tests {
+		if got := levenshteinDistance(tt.a, tt.b); got != tt.want {
+			t.Errorf("levenshteinDistance(%q, %q) = %d, want %d", tt.a, tt.b, got, tt.want)
+		}
+	}
+}
+
+func TestMin_ReturnsSmallest(t *testing.T) {
+	if got := min(); got != 0 {
+		t.Errorf("min() = %d, want 0", got)
+	}
+	if got := min(5, 2, 9); got != 2 {
+		t.Errorf("min(5, 2, 9) = %d, want 2", got)
+	}
+}
+
+func TestMax_ReturnsLarger(t *testing.T) {
+	if got := max(3, 7); got != 7 {
+		t.Errorf("max(3, 7) = %d, want 7", got)
+	}
+	if got := max(7, 3); got != 7 {
+		t.Errorf("max(7, 3) = %d, want 7", got)
+	}
+}
+
+func TestAreSimilar(t *testing.T) {
+	tests := []struct {
+		a, b string
+		want bool
+	}{
+		{"Gargoland", "gargoland", false}, // same name ignoring case is not "similar"
+		{"Dopet23", "Dopet24", true},      // one edit apart
+		{"IRA", "IRAQ Army", true},        // abbreviation contained in the other
+		{"Alpha", "Zebra", false},         // unrelated
+		{"ab", "abc", true},               // short names still within 3 edits
+	}
+	for _, tt := range tests {
+		if got := areSimilar(tt.a, tt.b); got != tt.want {
+			t.Errorf("areSimilar(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
+		}
+	}
+}
+
+func TestBestSimilarMember(t *testing.T) {
+	roster := map[string]Member{
+		"dopet23":   {ID: 1, Name: "Dopet23"},
+		"mtee689":   {ID: 2, Name: "MTee689"},
+		"gargoland": {ID: 3, Name: "Gargoland"},
+	}
+
+	if m, ok := bestSimilarMember("dopet2e", roster); !ok || m.ID != 1 {
+		t.Errorf("bestSimilarMember(dopet2e) = (%v, %v), want member 1", m.ID, ok)
+	}
+	if m, ok := bestSimilarMember("mtee68", roster); !ok || m.ID != 2 {
+		t.Errorf("bestSimilarMember(mtee68) = (%v, %v), want member 2", m.ID, ok)
+	}
+	if _, ok := bestSimilarMember("zzzzzz", roster); ok {
+		t.Errorf("bestSimilarMember(zzzzzz) matched, want no match")
+	}
+}
+
+func TestAbsInt64_Negative(t *testing.T) {
+	if got := absInt64(-42); got != 42 {
+		t.Errorf("absInt64(-42) = %d, want 42", got)
+	}
+	if got := absInt64(0); got != 0 {
+		t.Errorf("absInt64(0) = %d, want 0", got)
+	}
+}
+
+func TestLoginRateLimiter_BlocksAfterMaxFailures(t *testing.T) {
+	rl := &loginRateLimiter{attempts: make(map[string][]time.Time)}
+	const ip = "203.0.113.7"
+
+	for i := 0; i < rateLimitMaxFail-1; i++ {
+		rl.recordFailure(ip)
+	}
+	if rl.isRateLimited(ip) {
+		t.Fatalf("rate limited after %d failures, want not limited", rateLimitMaxFail-1)
+	}
+
+	rl.recordFailure(ip)
+	if !rl.isRateLimited(ip) {
+		t.Errorf("not rate limited after %d failures, want limited", rateLimitMaxFail)
+	}
+	if rl.isRateLimited("198.51.100.1") {
+		t.Errorf("unrelated IP is rate limited")
+	}
+}
+
+func TestLoginRateLimiter_ExpiresOldFailures(t *testing.T) {
+	rl := &loginRateLimiter{attempts: make(map[string][]time.Time)}
+	const ip = "203.0.113.8"
+
+	old := time.Now().Add(-rateLimitWindow - time.Minute)
+	for i := 0; i < rateLimitMaxFail; i++ {
+		rl.attempts[ip] = append(rl.attempts[ip], old)
+	}
+	if rl.isRateLimited(ip) {
+		t.Errorf("failures outside the window still limit the IP")
+	}
+	if len(rl.attempts[ip]) != 0 {
+		t.Errorf("expired failures were not pruned, %d left", len(rl.attempts[ip]))
+	}
+}
+
+func TestRankBoostMultiplier(t *testing.T) {
+	tests := []struct {
+		days, maxWeeks int
+		want           float64
+	}{
+		{0, 5, 1},
+		{7, 5, 2},
+		{14, 5, 4},
+		{35, 5, 32},
+		{70, 5, 32},
+		{70, 0, 32}, // unset maxWeeks falls back to defaultRankBoostWeeks (5)
+	}
+	for _, tt := range tests {
+		got := rankBoostMultiplier(tt.days, tt.maxWeeks)
+		if got != tt.want {
+			t.Errorf("rankBoostMultiplier(%d, %d) = %v, want %v", tt.days, tt.maxWeeks, got, tt.want)
+		}
+	}
+}
+
+func TestGetClientIP(t *testing.T) {
+	tests := []struct {
+		name       string
+		headers    map[string]string
+		remoteAddr string
+		want       string
+	}{
+		{"forwarded-for first hop", map[string]string{"X-Forwarded-For": "198.51.100.2, 10.0.0.1"}, "127.0.0.1:1234", "198.51.100.2"},
+		{"real-ip", map[string]string{"X-Real-IP": "198.51.100.3"}, "127.0.0.1:1234", "198.51.100.3"},
+		{"remote addr without port", nil, "198.51.100.4:5678", "198.51.100.4"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.RemoteAddr = tt.remoteAddr
+			for k, v := range tt.headers {
+				req.Header.Set(k, v)
+			}
+			if got := getClientIP(req); got != tt.want {
+				t.Errorf("getClientIP() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestGenerateRandomPassword(t *testing.T) {
+	const length = 24
+	pw, err := generateRandomPassword(length)
+	if err != nil {
+		t.Fatalf("generateRandomPassword: %v", err)
+	}
+	if len(pw) != length {
+		t.Errorf("len = %d, want %d", len(pw), length)
+	}
+	for _, c := range pw {
+		if !strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", c) {
+			t.Errorf("password contains %q outside the alphanumeric charset", c)
+		}
+	}
+}
+
+func TestNullableHelpers(t *testing.T) {
+	if got := nullableInt64(nil); got != nil {
+		t.Errorf("nullableInt64(nil) = %v, want nil", got)
+	}
+	v64 := int64(9)
+	if got := nullableInt64(&v64); got != int64(9) {
+		t.Errorf("nullableInt64 = %v, want 9", got)
+	}
+	s := "x"
+	if got := nullableString(&s); got != "x" {
+		t.Errorf("nullableString = %v, want x", got)
+	}
+	if got := nullableString(nil); got != nil {
+		t.Errorf("nullableString(nil) = %v, want nil", got)
+	}
+	i := 4
+	if got := nullableIntPtr(&i); got != 4 {
+		t.Errorf("nullableIntPtr = %v, want 4", got)
+	}
+	if got := nullableIntPtr(nil); got != nil {
+		t.Errorf("nullableIntPtr(nil) = %v, want nil", got)
+	}
+	if got := nullableStringPtr(&s); got != "x" {
+		t.Errorf("nullableStringPtr = %v, want x", got)
+	}
+	if got := nullableStringPtr(nil); got != nil {
+		t.Errorf("nullableStringPtr(nil) = %v, want nil", got)
+	}
+}
+
+func TestGetMondayOfWeek(t *testing.T) {
+	tests := []struct {
+		date time.Time
+		want string
+	}{
+		{time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC), "2026-12-28"},   // Saturday
+		{time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC), "2026-12-28"}, // Monday
+		{time.Date(2027, 1, 3, 0, 0, 0, 0, time.UTC), "2026-12-28"},   // Sunday
+	}
+	for _, tt := range tests {
+		got := getMondayOfWeek(tt.date).Format("2006-01-02")
+		if got != tt.want {
+			t.Errorf("getMondayOfWeek(%s) = %s, want %s", tt.date.Format("2006-01-02"), got, tt.want)
+		}
+	}
+}
+
+func TestCalculateMemberScore_Components(t *testing.T) {
+	member := Member{ID: 1, Rank: "R3"}
+	ctx := &RankingContext{
+		Settings:          Settings{RecentConductorPenaltyDays: 0, FirstTimeConductorBoost: 0},
+		RecommendationMap: map[int]int{1: 1},
+		AwardScoreMap:     map[int]int{1: 3},
+		ConductorStats:    map[int]ConductorStat{},
+		ReferenceDate:     time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC),
+	}
+	// 1 recommendation = 10 points, plus 3 award points; R3 gets no rank boost.
+	if got := calculateMemberScore(member, ctx); got != 13 {
+		t.Errorf("calculateMemberScore = %d, want 13", got)
+	}
+}
+
+func TestCalculateMemberScore_FirstTimeConductorBoost(t *testing.T) {
+	member := Member{ID: 2, Rank: "R3"}
+	ctx := &RankingContext{
+		Settings:          Settings{FirstTimeConductorBoost: 7},
+		RecommendationMap: map[int]int{2: 1},
+		AwardScoreMap:     map[int]int{},
+		ConductorStats:    map[int]ConductorStat{},
+		ReferenceDate:     time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC),
+	}
+	// 10 points from the recommendation, then the first-time boost applies.
+	if got := calculateMemberScore(member, ctx); got != 17 {
+		t.Errorf("calculateMemberScore = %d, want 17", got)
+	}
+}
+
+func TestCalculateMemberScore_RecentConductorPenalty(t *testing.T) {
+	setupTestDB(t)
+	member := Member{ID: 3, Rank: "R3"}
+	lastDate := "2026-12-31"
+	ctx := &RankingContext{
+		Settings:          Settings{RecentConductorPenaltyDays: 5, AboveAverageConductorPenalty: 2},
+		AvgConductorCount: 0,
+		RecommendationMap: map[int]int{3: 1},
+		AwardScoreMap:     map[int]int{},
+		ConductorStats: map[int]ConductorStat{
+			3: {Count: 1, LastDate: &lastDate},
+		},
+		ReferenceDate: time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC),
+	}
+	// 10 points, 1 day since conducting: penalty 5-1 = 4, above average (1 > 0): -2.
+	if got := calculateMemberScore(member, ctx); got != 4 {
+		t.Errorf("calculateMemberScore = %d, want 4", got)
+	}
+}
+
+func TestInitSessionStore_GeneratesKeyWithoutEnv(t *testing.T) {
+	t.Setenv("SESSION_KEY", "")
+	t.Setenv("PRODUCTION", "")
+	t.Setenv("HTTPS", "")
+	initSessionStore()
+	if store == nil {
+		t.Fatal("initSessionStore left store nil")
+	}
+	if store.Options.Secure {
+		t.Error("Secure cookie flag set outside production")
+	}
+	if !store.Options.HttpOnly {
+		t.Error("HttpOnly cookie flag not set")
+	}
+}
+
+func setupTestDB(t *testing.T) {
+	t.Helper()
+	t.Setenv("DATABASE_PATH", filepath.Join(t.TempDir(), "test.db"))
+	if err := initDB(); err != nil {
+		t.Fatalf("initDB: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+}
+
+func TestLoadSettings_ReadsSeededRow(t *testing.T) {
+	setupTestDB(t)
+	settings, err := loadSettings()
+	if err != nil {
+		t.Fatalf("loadSettings: %v", err)
+	}
+	if settings.ID == 0 {
+		t.Errorf("loadSettings returned ID 0, want a seeded row")
+	}
+	if settings.ServerTimezone == "" {
+		t.Errorf("ServerTimezone empty, want a default")
+	}
+}
+
+func TestGetServerLocation_FallsBackToUTCOnInvalidZone(t *testing.T) {
+	setupTestDB(t)
+	if _, err := db.Exec("UPDATE settings SET server_timezone = ?", "Not/AZone"); err != nil {
+		t.Fatalf("update timezone: %v", err)
+	}
+	if got := getServerLocation().String(); got != "UTC" {
+		t.Errorf("getServerLocation() = %q, want UTC", got)
+	}
+}
+
+func TestGetServerLocation_UsesConfiguredZone(t *testing.T) {
+	setupTestDB(t)
+	if _, err := db.Exec("UPDATE settings SET server_timezone = ?", "Europe/Berlin"); err != nil {
+		t.Fatalf("update timezone: %v", err)
+	}
+	if got := getServerLocation().String(); got != "Europe/Berlin" {
+		t.Errorf("getServerLocation() = %q, want Europe/Berlin", got)
+	}
+}
+
+func TestParseDateAndFormatDateString_RoundTrip(t *testing.T) {
+	setupTestDB(t)
+	if _, err := db.Exec("UPDATE settings SET server_timezone = ?", "UTC"); err != nil {
+		t.Fatalf("update timezone: %v", err)
+	}
+	d, err := parseDate("2027-01-02")
+	if err != nil {
+		t.Fatalf("parseDate: %v", err)
+	}
+	if got := formatDateString(d); got != "2027-01-02" {
+		t.Errorf("formatDateString = %q, want 2027-01-02", got)
+	}
+	if _, err := parseDate("not-a-date"); err == nil {
+		t.Errorf("parseDate(not-a-date) returned no error")
+	}
+}
+
+func TestFormatTimeAcrossTimezones_InvalidBaseTimeReturnedAsIs(t *testing.T) {
+	setupTestDB(t)
+	got := formatTimeAcrossTimezones("15", time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC), Settings{DisplayTimezones: `["Europe/London"]`})
+	if got != "15" {
+		t.Errorf("formatTimeAcrossTimezones(\"15\") = %q, want \"15\"", got)
+	}
+}
+
+func TestFormatTimeAcrossTimezones_ListsServerAndDisplayZones(t *testing.T) {
+	setupTestDB(t)
+	if _, err := db.Exec("UPDATE settings SET server_timezone = ?", "UTC"); err != nil {
+		t.Fatalf("update timezone: %v", err)
+	}
+	settings := Settings{DisplayTimezones: `["Europe/London","Not/AZone"]`}
+	got := formatTimeAcrossTimezones("15:00", time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC), settings)
+	want := "15:00 ST / 15:00 GMT"
+	if got != want {
+		t.Errorf("formatTimeAcrossTimezones = %q, want %q", got, want)
+	}
+}
+
+func TestBuildRankingContext_LoadsSettings(t *testing.T) {
+	setupTestDB(t)
+	ref := time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC)
+	ctx, err := buildRankingContext(ref)
+	if err != nil {
+		t.Fatalf("buildRankingContext: %v", err)
+	}
+	if !ctx.ReferenceDate.Equal(ref) {
+		t.Errorf("ReferenceDate = %v, want %v", ctx.ReferenceDate, ref)
+	}
+	if ctx.Settings.ID == 0 {
+		t.Errorf("Settings not loaded")
 	}
 }
